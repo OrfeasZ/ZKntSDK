@@ -196,11 +196,19 @@ namespace zknt {
         // Detours
         DECLARE_DETOUR_WITH_CONTEXT(ModSDK, bool, Engine_Init, void* th, void* a2);
         DECLARE_DETOUR_WITH_CONTEXT(ModSDK, void, SPassExecution_ExecutePass, SPassExecution* th, int32_t renderDeviceContextIndex);
+        DECLARE_DETOUR_WITH_CONTEXT(ModSDK, void, ZKntStartingCheckpoint_Start, ZKntStartingCheckpoint* th);
+        DECLARE_DETOUR_WITH_CONTEXT(ModSDK, void, ZEntitySceneContext_CreateScene, ZEntitySceneContext* th);
 
         bool m_UIEnabled = true;
         uint8_t m_ConsoleScanCode = 0x29;  // Grave / Tilde key
         uint8_t m_UIToggleScanCode = 0x57; // F11
         std::atomic<bool> m_HasShownUIToggleWarning = false;
+
+        // The checkpoint the game starts at instead of its main menu, by name, from auto_load_checkpoint in sdk.ini's
+        // [general] section. Every mission is in the one boot scene and starts at a checkpoint, so this starts one.
+        // Only the first start is changed, so that the game's menus still work afterwards.
+        std::string m_AutoLoadCheckpoint;
+        bool m_AutoLoadCheckpointDone = false;
 
         uintptr_t m_ModuleBase;
         uint32_t m_SizeOfCode;
