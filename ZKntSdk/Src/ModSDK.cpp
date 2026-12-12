@@ -6,6 +6,12 @@
 #include <Glacier/ZResource.hpp>
 #include <Glacier/ZRender.hpp>
 #include <Glacier/ZConfigCommand.h>
+#include <Glacier/ZScene.hpp>
+#include <Glacier/ZKntCampaign.hpp>
+#include <Glacier/ZKntStartingCheckpoint.hpp>
+
+#include <algorithm>
+#include <cctype>
 
 #include "HookImpl.hpp"
 #include "IPluginInterface.hpp"
@@ -292,6 +298,8 @@ namespace zknt {
 
         Hooks()->Engine_Init->AddDetour(this, &ModSDK::Engine_Init);
         Hooks()->SPassExecution_ExecutePass->AddDetour(this, &ModSDK::SPassExecution_ExecutePass);
+        Hooks()->ZKntStartingCheckpoint_Start->AddDetour(this, &ModSDK::ZKntStartingCheckpoint_Start);
+        Hooks()->ZEntitySceneContext_CreateScene->AddDetour(this, &ModSDK::ZEntitySceneContext_CreateScene);
 
         Events()->OnConsoleCommand->AddListener(this, &OnConsoleCommand);
 
@@ -1044,6 +1052,12 @@ namespace zknt {
         if (s_UI.has("shown_ui_toggle_warning")) {
             m_HasShownUIToggleWarning = true;
         }
+
+        const auto& s_General = s_Ini["general"];
+
+        if (s_General.has("auto_load_checkpoint")) {
+            m_AutoLoadCheckpoint = s_General.get("auto_load_checkpoint");
+        }
     }
 
     void ModSDK::OnConsoleCommand(void* p_Context, TArray<ZString>& p_Args) {
@@ -1174,6 +1188,102 @@ namespace zknt {
         HandleEngineInitialized(true);
 
         return {HookAction::Return(), s_Result};
+    }
+
+    DEFINE_DETOUR_WITH_CONTEXT(ModSDK, void, ZKntStartingCheckpoint_Start, ZKntStartingCheckpoint* th) {
+        if (m_AutoLoadCheckpoint.empty() || m_AutoLoadCheckpointDone) {
+            return {HookAction::Continue()};
+        }
+
+        m_AutoLoadCheckpointDone = true;
+        Logger::Info("Looking for checkpoint '{}' (auto_load_checkpoint in sdk.ini).", m_AutoLoadCheckpoint);
+
+        const auto* s_EntitySceneContext =
+            Globals()->GameSceneflowModule ? Globals()->GameSceneflowModule->m_pEntitySceneContext : nullptr;
+
+        if (!s_EntitySceneContext || !s_EntitySceneContext->m_SceneConfig) {
+            Logger::Warn("Could not start at checkpoint '{}' (auto_load_checkpoint in sdk.ini): no scene is loaded.", m_AutoLoadCheckpoint);
+            return {HookAction::Continue()};
+        }
+
+        const auto s_Lower = [](std::string_view p_Text) {
+            std::string s_Result(p_Text);
+            std::ranges::transform(s_Result, s_Result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s_Result;
+        };
+        const std::string s_Wanted = s_Lower(m_AutoLoadCheckpoint);
+        std::vector<std::string> s_Names;
+
+        // The checkpoints are in the boot scene's bricks, as the main menu's is.
+        for (const auto& s_Brick : s_EntitySceneContext->m_SceneConfig->m_aMainBricks) {
+            if (!s_Brick.m_BrickFactory || !s_Brick.m_BrickFactory->GetBlueprint()) {
+                continue;
+            }
+
+            const auto s_SubEntityCount = s_Brick.m_BrickFactory->GetBlueprint()->GetSubEntitiesCount();
+
+            for (uint64_t i = 0; i < s_SubEntityCount; ++i) {
+                const ZEntityRef s_SubEntity = s_Brick.m_BrickFactory->GetBlueprint()->GetSubEntity(s_Brick.m_EntityType, i);
+
+                if (!s_SubEntity.GetEntity() || !s_SubEntity->GetType()) {
+                    continue;
+                }
+
+                if (!s_SubEntity.QueryInterface<ZKntCheckpointEntity>()) {
+                    continue;
+                }
+
+                // Read through the property system, as the entity's own layout can change between game versions.
+                auto s_NameProperty = s_SubEntity.GetProperty<ZString>("m_name");
+                const ZString* s_NameValue = s_NameProperty.As<ZString>();
+
+                if (!s_NameValue) {
+                    continue;
+                }
+
+                const std::string_view s_Name(s_NameValue->c_str(), s_NameValue->size());
+
+                if (s_Lower(s_Name) != s_Wanted) {
+                    s_Names.emplace_back(s_Name);
+                    continue;
+                }
+
+                ZEntityRef s_StartingCheckpoint;
+                th->GetID(s_StartingCheckpoint);
+                s_StartingCheckpoint.SetProperty<TEntityRef<ZKntCheckpointEntity>>(
+                    "m_startupCheckpoint", TEntityRef<ZKntCheckpointEntity>(s_SubEntity)
+                );
+                Logger::Info("Starting at checkpoint '{}' (auto_load_checkpoint in sdk.ini).", s_Name);
+
+                return {HookAction::Continue()};
+            }
+        }
+
+        std::ranges::sort(s_Names);
+        const auto [s_First, s_Last] = std::ranges::unique(s_Names);
+        s_Names.erase(s_First, s_Last);
+        std::string s_List;
+
+        for (const auto& s_Name : s_Names) {
+            s_List += (s_List.empty() ? "" : ", ") + s_Name;
+        }
+
+        Logger::Warn(
+            "No checkpoint is named '{}' (auto_load_checkpoint in sdk.ini), so the game starts as usual. Its checkpoints are: {}",
+            m_AutoLoadCheckpoint, s_List
+        );
+
+        return {HookAction::Continue()};
+    }
+
+    DEFINE_DETOUR_WITH_CONTEXT(ModSDK, void, ZEntitySceneContext_CreateScene, ZEntitySceneContext* th) {
+        // Logged so that a checkpoint's name can be found to set as auto_load_checkpoint.
+        Logger::Info(
+            "Loading scene '{}' at checkpoint '{}'.", std::string_view(th->m_SceneResource.c_str(), th->m_SceneResource.size()),
+            std::string_view(th->m_CheckpointName.c_str(), th->m_CheckpointName.size())
+        );
+
+        return {HookAction::Continue()};
     }
 
     DEFINE_DETOUR_WITH_CONTEXT(ModSDK, void, SPassExecution_ExecutePass, SPassExecution* th, int32_t renderDeviceContextIndex) {
