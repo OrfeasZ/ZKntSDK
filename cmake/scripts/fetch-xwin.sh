@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-XWIN_SDK_VERSION="${XWIN_SDK_VERSION:-10.0.26100}"
+XWIN_SDK_VERSION="${XWIN_SDK_VERSION:-10.0.22621}"
 
 # Grab the MSVC CRT + Windows SDK for x64.
 xwin --accept-license --arch x86_64 --cache-dir .xwin/cache --sdk-version "$XWIN_SDK_VERSION" \
