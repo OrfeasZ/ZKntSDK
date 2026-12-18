@@ -5,10 +5,11 @@
 
 class ZKntLoadoutCollectionEntity : public ZEntityImpl {
   public:
-    TArray<TResourcePtr<IEntityFactory>> m_firearmsCategories;    // 0x18
-    TArray<TResourcePtr<IEntityFactory>> m_outfitCategories;      // 0x30
-    TArray<TResourcePtr<IEntityFactory>> m_collectibleCategories; // 0x48
-    TArray<TResourcePtr<IEntityFactory>> m_gadgets;               // 0x60
+    PAD(0x08);                                                    // 0x18
+    TArray<TResourcePtr<IEntityFactory>> m_firearmsCategories;    // 0x20
+    TArray<TResourcePtr<IEntityFactory>> m_outfitCategories;      // 0x38
+    TArray<TResourcePtr<IEntityFactory>> m_collectibleCategories; // 0x50
+    TArray<TResourcePtr<IEntityFactory>> m_gadgets;               // 0x68
 };
 
 class ZCategoryBase : public ZEntityImpl {
